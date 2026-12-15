@@ -1,0 +1,9 @@
+# Local working files and caches.
+.cache/
+.local/
+.venv/
+__pycache__/
+*.pyc
+
+# Ansible and Molecule leftovers.
+*.retry

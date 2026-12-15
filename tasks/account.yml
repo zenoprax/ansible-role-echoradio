@@ -1,0 +1,101 @@
+---
+- name: Create the EchoRadio service group
+  ansible.builtin.group:
+    name: "{{ echoradio_group }}"
+    gid: "{{ echoradio_gid }}"
+    system: true
+  become: true
+
+- name: Create the EchoRadio service account
+  ansible.builtin.user:
+    name: "{{ echoradio_user }}"
+    uid: "{{ echoradio_uid }}"
+    group: "{{ echoradio_group }}"
+    system: true
+    create_home: false
+    home: "{{ echoradio_state_dir }}"
+    shell: /usr/sbin/nologin
+    comment: EchoRadio service account
+  become: true
+
+- name: Look up the EchoRadio service account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ echoradio_user }}"
+  become: true
+
+- name: Record the Quadlet directory for the service account
+  ansible.builtin.set_fact:
+    echoradio_quadlet_dir: "/etc/containers/systemd/users/{{ ansible_facts.getent_passwd[echoradio_user][1] }}"
+
+- name: Allocate a subordinate UID range for the service account
+  ansible.builtin.lineinfile:
+    path: /etc/subuid
+    line: "{{ echoradio_user }}:{{ echoradio_subid_start }}:{{ echoradio_subid_count }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+
+- name: Allocate a subordinate GID range for the service account
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    line: "{{ echoradio_user }}:{{ echoradio_subid_start }}:{{ echoradio_subid_count }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+
+- name: Create the EchoRadio state directory
+  ansible.builtin.file:
+    path: "{{ echoradio_state_dir }}"
+    state: directory
+    owner: "{{ echoradio_user }}"
+    group: "{{ echoradio_group }}"
+    mode: "0750"
+  become: true
+
+- name: Check whether lingering is already enabled
+  ansible.builtin.stat:
+    path: "/var/lib/systemd/linger/{{ echoradio_user }}"
+  register: echoradio_linger
+  become: true
+
+- name: Enable lingering to allow for rootless services on boot
+  ansible.builtin.command:
+    argv:
+      - loginctl
+      - enable-linger
+      - "{{ echoradio_user }}"
+  changed_when: not echoradio_linger.stat.exists
+  become: true
+
+# The "retry" covers the short window before loginctl takes over.
+- name: Wait for the EchoRadio user systemd manager
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - "--machine={{ echoradio_user }}@"
+      - show
+      - --property=Version
+  register: echoradio_user_manager
+  until: echoradio_user_manager.rc == 0
+  retries: 30
+  delay: 1
+  changed_when: false
+  failed_when: false
+  become: true
+
+- name: Require the EchoRadio user systemd manager
+  ansible.builtin.assert:
+    that:
+      - echoradio_user_manager.rc == 0
+    fail_msg: >-
+      The user manager for {{ echoradio_user }} did not start. Check
+      `loginctl enable-linger {{ echoradio_user }}` and
+      `systemctl status user@{{ echoradio_uid }}.service`.
+    quiet: true
+...

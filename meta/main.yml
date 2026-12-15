@@ -1,0 +1,21 @@
+---
+galaxy_info:
+  namespace: zenoprax
+  role_name: echoradio
+  author: Corey Newton
+  description: Install and run EchoRadio as a rootless Podman service with Quadlet.
+  license: MIT
+  min_ansible_version: "2.22"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+        - resolute
+  galaxy_tags:
+    - echoradio
+    - radio
+    - podman
+    - quadlet
+
+dependencies: []
+...

@@ -1,0 +1,94 @@
+---
+- name: Require the EchoRadio image reference
+  ansible.builtin.assert:
+    that:
+      - echoradio_image | default('') | length > 0
+    fail_msg: echoradio_image is empty; set it to a container image reference.
+    quiet: true
+
+- name: Pull the EchoRadio image for the host architecture
+  ansible.builtin.command:
+    argv:
+      - podman
+      - pull
+      - "--platform=linux/{{ echoradio_arch }}"
+      - "{{ echoradio_image }}"
+  become: true
+  become_user: "{{ echoradio_user }}"
+  environment: "{{ echoradio_podman_environment }}"
+  changed_when: false
+
+# A pull is a real change, so it is skipped in check mode. The inspections
+# below must still run, otherwise a --check run has no image ID or arch to
+# compare and reports a false failure.
+- name: Read the pulled image architecture
+  ansible.builtin.command:
+    argv:
+      - podman
+      - image
+      - inspect
+      - "--format={{ '{{.Architecture}}' }}"
+      - "{{ echoradio_image }}"
+  become: true
+  become_user: "{{ echoradio_user }}"
+  environment: "{{ echoradio_podman_environment }}"
+  register: echoradio_image_arch
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Require the image to be present and match the host architecture
+  ansible.builtin.assert:
+    that:
+      - echoradio_image_arch.stdout | trim | length > 0
+      - echoradio_image_arch.stdout | trim == echoradio_arch
+    fail_msg: >-
+      {% if not (echoradio_image_arch.stdout | trim) %}
+      {{ echoradio_image }} is not present locally, so a --check run cannot verify it.
+      Run the play without --check, or pull the image first.
+      {% else %}
+      {{ echoradio_image }} is {{ echoradio_image_arch.stdout | trim }}, but this host is
+      {{ echoradio_arch }}.
+      {% endif %}
+      The service was not touched.
+    success_msg: "{{ echoradio_image }} runs on {{ echoradio_arch }}."
+    quiet: true
+
+- name: Read the pulled image ID
+  ansible.builtin.command:
+    argv:
+      - podman
+      - image
+      - inspect
+      - "--format={{ '{{.Id}}' }}"
+      - "{{ echoradio_image }}"
+  become: true
+  become_user: "{{ echoradio_user }}"
+  environment: "{{ echoradio_podman_environment }}"
+  register: echoradio_image_id
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Read the running container image
+  ansible.builtin.command:
+    argv:
+      - podman
+      - inspect
+      - "--format={{ '{{.Image}}' }}"
+      - "{{ echoradio_name }}"
+  become: true
+  become_user: "{{ echoradio_user }}"
+  environment: "{{ echoradio_podman_environment }}"
+  register: echoradio_container_image
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+# An empty stdout means there is no container yet, so the first start counts
+# as a change.
+- name: Record whether the image changed
+  ansible.builtin.set_fact:
+    echoradio_image_changed: >-
+      {{ (echoradio_container_image.stdout | trim) != (echoradio_image_id.stdout | trim) }}
+...

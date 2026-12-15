@@ -1,0 +1,125 @@
+---
+# Defaults for the echoradio role.
+# Variables use the `echoradio_` prefix.
+
+echoradio_image: ghcr.io/zenoprax/echoradio:latest
+
+# Base name for units, paths, and the image tag.
+echoradio_name: echoradio
+
+# Dedicated system account that runs the rootless Podman units.
+# No login shell; the role creates `/home/svc-echoradio` as the service home.
+echoradio_user: svc-{{ echoradio_name }}
+echoradio_group: svc-{{ echoradio_name }}
+
+# Fixed IDs keep ownership stable across rebuilds. Override them if 2001 is
+# already in use on your hosts.
+echoradio_uid: 2001
+echoradio_gid: 2001
+
+# Subordinate UID/GID range allocated to the service account.
+echoradio_subid_start: 200000
+echoradio_subid_count: 65536
+
+# Service state. Everything lives under the account home: Podman keeps images
+# and metadata in `storage/`, and the container bind-mounts `appdata`.
+echoradio_state_dir: "/home/{{ echoradio_user }}"
+echoradio_graphroot: "{{ echoradio_state_dir }}/storage"
+echoradio_data_dir: "{{ echoradio_state_dir }}/appdata"
+echoradio_config_dir: "/etc/{{ echoradio_name }}"
+echoradio_podman_environment:
+  HOME: "{{ echoradio_state_dir }}"
+  XDG_RUNTIME_DIR: "/run/user/{{ echoradio_uid }}"
+
+# Quadlet reads units from a per-UID directory.
+echoradio_quadlet_dir: "/etc/containers/systemd/users/{{ echoradio_uid }}"
+
+# Ubuntu 24.04 ships Podman 4.9, which cannot load the per-user Quadlet.
+echoradio_podman_repo_uri: https://slazarov.github.io/podman-ubuntu
+echoradio_podman_repo_key_url: https://slazarov.github.io/podman-ubuntu/podman-ubuntu.gpg
+
+# `stable` follows Podman 6.x; `v5` stays on the 5.x maintenance line.
+echoradio_podman_repo_track: stable
+
+# The repository publishes one suite per Ubuntu release.
+echoradio_podman_repo_suites:
+  noble: "2404"
+  resolute: "2604"
+echoradio_podman_repo_suite: >-
+  {{ echoradio_podman_repo_track }}-{{ echoradio_podman_repo_suites.get(
+     ansible_facts.get('distribution_release', ''), '') }}
+
+# The suite ships its own podman, crun, conmon, netavark, aardvark-dns, and
+# pasta; `nftables` serves the firewall; `uidmap` supplies newuidmap/newgidmap.
+echoradio_podman_packages:
+  - nftables
+  - podman-suite
+  - uidmap
+
+# CPU architecture as the image manifests name it: amd64 or arm64.
+echoradio_arch: >-
+  {{ 'arm64' if (ansible_facts['architecture'] | default('x86_64')) in ['aarch64', 'arm64']
+     else 'amd64' }}
+
+# 8080: Web UI, player, HLS, and /listen/<stream> URLs
+# 8000: Icecast's own port (optional)
+echoradio_web_port: 8080
+echoradio_icecast_port: 8000
+echoradio_publish_icecast: false
+
+# Flask session key. Leave empty unless configuring replicas or other complex configurations.
+echoradio_secret_key: ""
+
+# Optional public base URL for copyable stream links.
+# Empty means the app builds links from the incoming request.
+echoradio_public_base_url: ""
+
+# Start RUNNING streams when the container starts. This is a host-level engine
+# switch; per-stream enablement is `echoradio_streams[].enabled`, which becomes the
+# stream's `status`.
+echoradio_start_streams_at_boot: true
+
+# ---------------------------------------------------------------- stations
+# `echoradio_station_catalogue` and `echoradio_timezone_catalogue` define every
+# station and
+# timezone available to a host. A host selects explicit station × timezone
+# pairs with `echoradio_streams`, normally from group_vars, host_vars, or play vars.
+#
+# `echoradio_reconcile: false` seeds an empty data directory once and then leaves the
+# app alone. `echoradio_reconcile: true` makes the selection authoritative on every
+# run: the role stops the service, updates the stream metadata, schedules, and
+# server settings, deletes streams the selection no longer names (recordings
+# included), and starts the service again. Hosts with an empty selection never
+# reconcile, so a host that has not opted in cannot wipe its data.
+#
+# Streams that are still selected keep their `created_at` and `timeline_origin`,
+# so their recordings and fallback sets survive; only their declared fields and
+# card order are updated. Deleting a stream is permanent.
+#
+# A station carries the properties that belong to the source: `name`, `url`,
+# `source_timezone`, `recording_mode`, and `bitrate` are required, while
+# `description`, `artwork_url`, `guide_service`, `backup_track`, and `enabled`
+# are optional. A stream carries `station` and `timezone`, marks one stream per
+# station with `record: true`, and may set `mp3_relay`, `enabled`, `name`, and
+# `slug`.
+#
+# 2.2.0 stores the shared audio under the recording stream's directory, so the
+# stream marked `record` is the bridge to the app's future station-level store.
+echoradio_streams: []
+echoradio_station_catalogue: {}
+echoradio_timezone_catalogue: {}
+
+# Seed once (false) or make the selection authoritative and prune (true).
+# Only consulted when `echoradio_streams` is non-empty.
+echoradio_reconcile: false
+
+# ------------------------------------------------------------- application
+# Written once into `server_config.json` when the data directory is empty.
+echoradio_enable_admin: true
+# bcrypt hash. Required only while the admin login is enabled.
+echoradio_admin_password_hash: ""
+echoradio_icecast_admin_password: ""
+echoradio_icecast_source_password: ""
+echoradio_retention_hours: 30
+echoradio_dvr_hours: 4
+...

@@ -1,0 +1,73 @@
+---
+# Seed once: a data directory that already holds `server_config.json` is left
+# alone. Use `echoradio_reconcile: true` when the declared selection should win.
+- name: Look for an existing EchoRadio configuration
+  ansible.builtin.stat:
+    path: "{{ echoradio_data_dir }}/server_config.json"
+  register: echoradio_server_config
+  become: true
+
+- name: Seed the selected catalogue into the empty data directory
+  when: not echoradio_server_config.stat.exists
+  block:
+    - name: Create one directory per stream
+      ansible.builtin.file:
+        path: "{{ echoradio_data_dir }}/streams/{{ item.stub }}"
+        state: directory
+        owner: "{{ echoradio_user }}"
+        group: "{{ echoradio_group }}"
+        mode: "0750"
+      loop: "{{ echoradio_selected_streams }}"
+      loop_control:
+        label: "{{ item.stub }}"
+      become: true
+
+    - name: Write each stream's metadata
+      ansible.builtin.template:
+        src: stream_metadata.json.j2
+        dest: "{{ echoradio_data_dir }}/streams/{{ item.stub }}/metadata.json"
+        owner: "{{ echoradio_user }}"
+        group: "{{ echoradio_group }}"
+        mode: "0640"
+      vars:
+        metadata: "{{ echoradio_desired_metadata[item.stub] }}"
+      loop: "{{ echoradio_selected_streams }}"
+      loop_control:
+        label: "{{ item.stub }}"
+      become: true
+
+    - name: Write each stream's programme guide
+      ansible.builtin.template:
+        src: stream_schedule.json.j2
+        dest: "{{ echoradio_data_dir }}/streams/{{ item.stub }}/schedule.json"
+        owner: "{{ echoradio_user }}"
+        group: "{{ echoradio_group }}"
+        mode: "0640"
+      vars:
+        provider: bbc
+        service: "{{ echoradio_station_catalogue[item.station_key].guide_service }}"
+        manual: []
+      loop: "{{ echoradio_selected_streams }}"
+      loop_control:
+        label: "{{ item.stub }}"
+      when: echoradio_station_catalogue[item.station_key].guide_service is defined
+      become: true
+
+    - name: Write the server configuration
+      ansible.builtin.template:
+        src: server_config.json.j2
+        dest: "{{ echoradio_data_dir }}/server_config.json"
+        owner: "{{ echoradio_user }}"
+        group: "{{ echoradio_group }}"
+        mode: "0640"
+      vars:
+        server_config: "{{ echoradio_desired_server_config }}"
+      become: true
+      no_log: true
+      register: echoradio_config_seed
+
+- name: Remember whether this run changed the configuration
+  ansible.builtin.set_fact:
+    echoradio_config_changed: >-
+      {{ echoradio_config_seed is defined and echoradio_config_seed.changed }}
+...

@@ -1,0 +1,95 @@
+---
+- name: Create the rootless Quadlet directory for the service account
+  ansible.builtin.file:
+    path: "{{ echoradio_quadlet_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install the EchoRadio container unit
+  ansible.builtin.template:
+    src: echoradio.container.j2
+    dest: "{{ echoradio_quadlet_dir }}/{{ echoradio_name }}.container"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  register: echoradio_container_unit
+  notify: Reload the user systemd manager
+
+# Root drives the service user's manager over the system bus. This does not
+# need the user bus that an SSH session lacks.
+# The reload runs before the service check so a new unit is visible to
+# systemctl; the handler is flushed here rather than at the end of the play.
+- name: Reload the user systemd manager before touching the service
+  ansible.builtin.meta: flush_handlers
+
+- name: Check whether EchoRadio is active
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - "--machine={{ echoradio_user }}@"
+      - is-active
+      - "{{ echoradio_name }}.service"
+  register: echoradio_active
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+
+- name: Decide whether EchoRadio needs a restart
+  ansible.builtin.set_fact:
+    echoradio_restart_required: >-
+      {{ echoradio_image_changed | bool
+         or echoradio_container_unit.changed
+         or (echoradio_env_file is defined and echoradio_env_file.changed)
+         or (echoradio_config_changed | default(false)) }}
+
+- name: Restart EchoRadio when its image, unit, environment, or configuration changed
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - "--machine={{ echoradio_user }}@"
+      - restart
+      - "{{ echoradio_name }}.service"
+  when: echoradio_restart_required | bool
+  register: echoradio_restart
+  changed_when: true
+  become: true
+
+- name: Start EchoRadio when it is not running
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - "--machine={{ echoradio_user }}@"
+      - start
+      - "{{ echoradio_name }}.service"
+  when:
+    - not (echoradio_restart_required | bool)
+    - echoradio_active.rc != 0
+  register: echoradio_start
+  changed_when: true
+  become: true
+
+# The image ships a health check but its start period is 120 seconds, so give
+# the service five minutes before failing the run. A failed check stops the
+# play; the operator rolls back by hand.
+- name: Wait for EchoRadio to answer its health check
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ echoradio_web_port }}/healthz"
+    status_code: 200
+    timeout: 5
+  register: echoradio_health
+  until: echoradio_health.status | default(0) == 200
+  retries: 60
+  delay: 5
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - (echoradio_restart.changed | default(false)) or (echoradio_start.changed | default(false))
+...
