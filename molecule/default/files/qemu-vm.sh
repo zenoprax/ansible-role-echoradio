@@ -138,18 +138,16 @@ make_seed() {
 
 resolve_accel() {
     if [[ "$accel" == "auto" ]]; then
-        if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+        if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
             accel="kvm"
         else
             accel="tcg"
+            echo "No usable /dev/kvm; falling back to TCG (slow)." >&2
         fi
     fi
     case "$accel" in
         kvm) cpu_model="host" ;;
-        tcg)
-            cpu_model="max"
-            echo "No usable /dev/kvm; falling back to TCG (slow)." >&2
-            ;;
+        tcg) cpu_model="max" ;;
         *) die "VM_ACCEL must be auto, kvm, or tcg" ;;
     esac
 }

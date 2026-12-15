@@ -1,7 +1,7 @@
 # EchoRadio Molecule scenario
 
 This scenario boots a disposable Ubuntu 24.04 LTS minimal cloud image with QEMU and applies the `ansible-role-echoradio` role over SSH.
-It is the local stand-in for a cloud host: the same Ubuntu release, a real kernel, real systemd, and real rootless Podman.
+It is an End-to-End test simulating my real deployment on Oracle Cloud: the same Ubuntu release, a real kernel, real systemd, and real rootless Podman.
 
 ## Prerequisites
 
@@ -73,4 +73,6 @@ Controller-side temporary files live under `~/.cache/ansible/tmp`.
 
 This scenario runs the amd64 image on the local host.
 The ARM64 image is validated separately, not here.
-The harness is a development tool; CI does not run QEMU.
+GitHub Actions runs it on a standard runner, preferring KVM when usable and falling back to TCG otherwise.
+Hosted runners expose no `/dev/kvm`, so expect TCG there and a much slower run than a local KVM host.
+The workflow is `.github/workflows/test.yml` and sets `ECHORADIO_TEST_ACCEL=auto`.

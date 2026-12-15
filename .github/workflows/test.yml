@@ -1,0 +1,73 @@
+---
+name: Test
+
+"on":
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  molecule:
+    name: Molecule (QEMU)
+    # Prefer KVM when the runner exposes usable /dev/kvm.
+    # TCG is roughly an order of magnitude slower.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ECHORADIO_TEST_ACCEL: auto
+      ECHORADIO_TEST_MEMORY: "4096"
+      ECHORADIO_TEST_CPUS: "2"
+    steps:
+      - name: Check out the role
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Ansible and Molecule
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "ansible-core>=2.22" molecule
+
+      - name: Install QEMU and cloud-init tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            qemu-system-x86 qemu-utils cloud-image-utils
+
+      - name: Report the emulation mode
+        run: |
+          echo "ECHORADIO_TEST_ACCEL=${ECHORADIO_TEST_ACCEL}"
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "Usable /dev/kvm found; QEMU uses KVM acceleration."
+          else
+            echo "No usable /dev/kvm; QEMU falls back to TCG software emulation."
+          fi
+          qemu-system-x86_64 --version | head -1
+          ansible --version | head -1
+          molecule --version
+
+      - name: Cache the pinned cloud image
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/echoradio-molecule
+          key: echoradio-cloud-image-${{ hashFiles('molecule/default/create.yml') }}
+          restore-keys: |
+            echoradio-cloud-image-
+
+      - name: Run the Molecule scenario
+        env:
+          MOLECULE_EPHEMERAL_DIRECTORY: ${{ runner.temp }}/molecule
+        run: molecule test -s default
+...

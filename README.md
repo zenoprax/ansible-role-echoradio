@@ -1,5 +1,7 @@
 # EchoRadio Ansible role
 
+[![Test](https://github.com/zenoprax/ansible-role-echoradio/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/zenoprax/ansible-role-echoradio/actions/workflows/test.yml)
+
 Installs and runs EchoRadio as a rootless Podman service using Quadlets.
 The role creates the service account and subordinate ID ranges, keeps the Podman store and application data in the account home, opens the web port with nftables, pulls the container image, and seeds or reconciles the stream catalogue.
 
@@ -56,4 +58,5 @@ molecule test -s default
 ```
 
 The test needs KVM for reasonable speed, though it falls back to TCG without `/dev/kvm`.
+GitHub Actions runs the same scenario and prefers KVM when available, falling back to TCG on standard runners.
 See `molecule/default/README.md` for prerequisites, overrides, and debugging commands.

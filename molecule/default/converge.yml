@@ -6,6 +6,9 @@
   # guest to run thirty streams. The catalogue and explicit pairs are supplied
   # as role variables here.
   vars: &echoradio_test_vars
+    # Molecule puts the repository root on the roles path, so the checkout
+    # directory name is the role name here.
+    echoradio_role_name: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') | basename }}"
     echoradio_station_catalogue:
       radio1:
         name: BBC Radio 1
@@ -60,7 +63,7 @@
 
     - name: Apply the EchoRadio role
       ansible.builtin.include_role:
-        name: ansible-role-echoradio
+        name: "{{ echoradio_role_name }}"
 
     # On the first run only, add a stream the selection does not mention. The
     # next play makes the selection authoritative, which exercises the
@@ -88,6 +91,6 @@
   tasks:
     - name: Make the selection authoritative
       ansible.builtin.include_role:
-        name: ansible-role-echoradio
+        name: "{{ echoradio_role_name }}"
       when: not hostvars[inventory_hostname].echoradio_molecule_server_config.stat.exists
 ...
